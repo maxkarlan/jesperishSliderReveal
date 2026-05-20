@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Jesperish — Reveal Slider</title>
+<style>
+  :root {
+    --handle-size: 44px;
+    --divider-width: 2px;
+    --divider-color: rgba(255, 255, 255, 0.95);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #f5f1ea;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .page {
+    height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+
+  .slider {
+    position: relative;
+    /* Scale to fit the viewport in both dimensions, preserving aspect ratio. */
+    width:  min(100%, calc(100dvh - 32px) * 1440 / 1281);
+    height: min(100%, calc(100vw - 32px) * 1281 / 1440);
+    aspect-ratio: 1440 / 1281;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    cursor: grab;
+    background: #f5f1ea;
+  }
+
+  /* Force every descendant to inherit the slider's cursor so the browser
+     never momentarily falls back to default/pointer/move on child elements. */
+  .slider * {
+    cursor: inherit;
+  }
+
+  .slider.is-dragging {
+    cursor: grabbing;
+  }
+
+  .slider img {
+    pointer-events: none;
+    -webkit-user-drag: none;
+    display: block;
+  }
+
+  /* Right (painted) image: 1440 x 1281 — fills the entire slider frame */
+  .slider .img-after {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+  }
+
+  /* Wrapper for the sketch — covers the whole slider, clipped from the
+     right edge down to the slider --position. */
+  .slider .img-before-wrap {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    clip-path: inset(0 calc(100% - var(--position, 50%)) 0 0);
+  }
+
+  /* Left (sketch) image: 1244 x 1013 positioned at (124, 143) inside the
+     1440 x 1281 frame — expressed as percentages so it stays aligned at
+     any container size. */
+  .slider .img-before {
+    position: absolute;
+    left: calc(124 / 1440 * 100%);   /* 8.6111% */
+    top:  calc(143 / 1281 * 100%);   /* 11.1632% */
+    width:  calc(1244 / 1440 * 100%); /* 86.3889% */
+    height: calc(1013 / 1281 * 100%); /* 79.0788% */
+  }
+
+  /* Smooth transitions on click-jump, disabled during drag */
+  .slider .img-before-wrap,
+  .slider .divider,
+  .slider .handle {
+    transition: clip-path 0.25s ease, left 0.25s ease;
+  }
+
+  .slider.is-dragging .img-before-wrap,
+  .slider.is-dragging .divider,
+  .slider.is-dragging .handle {
+    transition: none;
+  }
+
+  .divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--position, 50%);
+    width: var(--divider-width);
+    background: var(--divider-color);
+    transform: translateX(-50%);
+    z-index: 3;
+    pointer-events: none;
+    box-shadow: 0 0 8px rgba(0, 0, 0, 0.15);
+  }
+
+  .handle {
+    position: absolute;
+    top: 50%;
+    left: var(--position, 50%);
+    width: var(--handle-size);
+    height: var(--handle-size);
+    transform: translate(-50%, -50%);
+    background: #ffffff;
+    border-radius: 50%;
+    box-shadow:
+      0 2px 6px rgba(0, 0, 0, 0.18),
+      0 0 0 1px rgba(0, 0, 0, 0.04);
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: grab;
+  }
+
+  .slider.is-dragging .handle {
+    cursor: grabbing;
+  }
+
+  .handle svg {
+    width: 14px;
+    height: 14px;
+    color: #1a1a1a;
+    display: block;
+  }
+
+  .slider:focus-visible .handle,
+  .handle:focus-visible {
+    outline: 2px solid #4a90e2;
+    outline-offset: 2px;
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <div class="slider" id="slider" tabindex="0" role="slider"
+         aria-label="Before and after image reveal"
+         aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+      <img class="img-after" src="jesper1.jpeg" alt="Finished painted artwork" draggable="false" />
+      <div class="img-before-wrap">
+        <img class="img-before" src="jesper2.jpeg" alt="Pencil sketch underdrawing" draggable="false" />
+      </div>
+      <div class="divider"></div>
+      <div class="handle" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+<script>
+  (function () {
+    const slider = document.getElementById('slider');
+    let dragging = false;
+
+    function setPosition(percent) {
+      const clamped = Math.max(0, Math.min(100, percent));
+      slider.style.setProperty('--position', clamped + '%');
+      slider.setAttribute('aria-valuenow', Math.round(clamped));
+    }
+
+    function positionFromEvent(event) {
+      const rect = slider.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      return (x / rect.width) * 100;
+    }
+
+    function onPointerDown(event) {
+      dragging = true;
+      slider.setPointerCapture(event.pointerId);
+      setPosition(positionFromEvent(event));
+      // Engage drag mode on the next frame so the click-jump animates smoothly,
+      // then subsequent move events are instant.
+      requestAnimationFrame(() => {
+        if (dragging) slider.classList.add('is-dragging');
+      });
+    }
+
+    function onPointerMove(event) {
+      if (!dragging) return;
+      setPosition(positionFromEvent(event));
+    }
+
+    function onPointerUp(event) {
+      if (!dragging) return;
+      dragging = false;
+      slider.classList.remove('is-dragging');
+      try { slider.releasePointerCapture(event.pointerId); } catch (_) {}
+    }
+
+    slider.addEventListener('pointerdown', onPointerDown);
+    slider.addEventListener('pointermove', onPointerMove);
+    slider.addEventListener('pointerup', onPointerUp);
+    slider.addEventListener('pointercancel', onPointerUp);
+
+    slider.addEventListener('keydown', function (event) {
+      const current = parseFloat(slider.getAttribute('aria-valuenow')) || 50;
+      const step = event.shiftKey ? 10 : 2;
+      if (event.key === 'ArrowLeft')  { setPosition(current - step); event.preventDefault(); }
+      if (event.key === 'ArrowRight') { setPosition(current + step); event.preventDefault(); }
+      if (event.key === 'Home')       { setPosition(0);   event.preventDefault(); }
+      if (event.key === 'End')        { setPosition(100); event.preventDefault(); }
+    });
+
+    setPosition(50);
+  })();
+</script>
+</body>
+</html>
